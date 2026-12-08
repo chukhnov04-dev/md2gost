@@ -143,8 +143,19 @@ local function strip_unnumbered_tag(el)
   if not el.classes:includes("unnumbered") then el.classes:insert("unnumbered") end
 end
 
+local function uppercase_inlines(items)
+  for _, item in ipairs(items) do
+    if item.t == "Str" then
+      item.text = pandoc.text.upper(item.text)
+    elseif item.content then
+      uppercase_inlines(item.content)
+    end
+  end
+end
+
 local function on_header(el)
   strip_unnumbered_tag(el)
+  if el.level == 1 and cfg.uppercase_level1 then uppercase_inlines(el.content) end
   if el.classes:includes("unnumbered") then return el end
   if el.level == 1 then
     section = section + 1
@@ -321,6 +332,7 @@ function Pandoc(doc)
   cfg.tbl_word = meta_str(m, "gost.table_word",   "таблица")
   cfg.eq_word  = meta_str(m, "gost.equation_word", "формула")
   cfg.unnumbered_tag = meta_str(m, "gost.unnumbered_tag", "[-]")
+  cfg.uppercase_level1 = meta_str(m, "gost.uppercase_level1", "false") == "true"
 
   -- проход 1: нумерация объектов в порядке следования
   local numbered = doc:walk{

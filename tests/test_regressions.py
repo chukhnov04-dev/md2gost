@@ -16,11 +16,18 @@ W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
 class DocxRegressionTest(unittest.TestCase):
-    def build_docx(self, source: str, *, contents: bool = False) -> ET.Element:
+    def build_docx(
+        self,
+        source: str,
+        *,
+        contents: bool = False,
+        uppercase_level1: bool = False,
+    ) -> ET.Element:
         with tempfile.TemporaryDirectory() as tmp_name:
             tmp = Path(tmp_name)
             config = yaml.safe_load((ROOT / "gost.yaml").read_text(encoding="utf-8"))
             config["contents"]["enabled"] = contents
+            config["heading"]["uppercase_level1"] = uppercase_level1
             config_path = tmp / "gost.yaml"
             config_path.write_text(
                 yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
@@ -86,6 +93,18 @@ class DocxRegressionTest(unittest.TestCase):
                     pages.append(int(value))
 
         self.assertEqual([2, 3], pages)
+
+    def test_uppercase_level1_changes_first_level_heading_text(self):
+        document = self.build_docx(
+            "---\ntitle_page: false\n---\n\n# Mixed Case Heading\n",
+            uppercase_level1=True,
+        )
+        text = "\n".join(
+            "".join(node.text or "" for node in paragraph.findall(f".//{{{W}}}t"))
+            for paragraph in document.findall(f".//{{{W}}}p")
+        )
+
+        self.assertIn("MIXED CASE HEADING", text)
 
 
 if __name__ == "__main__":

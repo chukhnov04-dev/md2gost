@@ -110,6 +110,8 @@ def filter_meta(cfg: dict) -> list:
         ("gost.equation_word", cfg["equation"]["ref_word"]),
     ]
     g.append(("gost.unnumbered_tag", cfg["heading"].get("unnumbered_tag", "[-]")))
+    g.append(("gost.uppercase_level1",
+              "true" if cfg["heading"].get("uppercase_level1", False) else "false"))
     g.append(("gost.table_border",
               "true" if cfg["table"].get("border", True) else "false"))
     out = []
