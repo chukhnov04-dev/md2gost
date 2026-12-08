@@ -150,6 +150,35 @@ class ConfigurationValidationTest(unittest.TestCase):
         self.assertIn("invalid configuration: font.size_pt must be a number", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_helper_scripts_reject_invalid_configuration(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            config = tmp / "invalid.yaml"
+            config.write_text("[]\n", encoding="utf-8")
+            commands = (
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "make_reference.py"),
+                    str(config),
+                    str(tmp / "reference.docx"),
+                ],
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "postprocess_docx.py"),
+                    str(tmp / "document.docx"),
+                    str(config),
+                ],
+            )
+            for command in commands:
+                with self.subTest(command=command[1]):
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(
+                        "invalid configuration: root must be a mapping",
+                        result.stderr,
+                    )
+                    self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

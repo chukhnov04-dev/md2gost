@@ -9,7 +9,6 @@
 import sys
 from pathlib import Path
 
-import yaml
 from docx import Document
 from docx.enum.section import WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
@@ -17,6 +16,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from docx.shared import Cm, Pt, RGBColor
+
+from gost_config import ConfigError, load_config
 
 CM = Cm
 
@@ -390,7 +391,10 @@ def main():
     root = Path(__file__).resolve().parent.parent
     cfg_path = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "gost.yaml"
     out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "templates" / "reference.docx"
-    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as exc:
+        raise SystemExit(f"invalid configuration: {exc}") from exc
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out = build(cfg, root / "templates" / "reference-base.docx", out_path)
     print(f"шаблон собран: {out}")

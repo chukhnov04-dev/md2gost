@@ -26,6 +26,8 @@ from copy import deepcopy
 
 from lxml import etree
 
+from gost_config import ConfigError, load_config
+
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
@@ -928,10 +930,12 @@ def process(path: Path, cfg: dict, title_page=None, author=None) -> dict:
 
 
 def main():
-    import yaml
     docx = Path(sys.argv[1])
     cfg_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "gost.yaml"
-    cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    try:
+        cfg = load_config(cfg_path)
+    except ConfigError as exc:
+        raise SystemExit(f"invalid configuration: {exc}") from exc
     # третий аргумент — исходный .md: из его заголовка берутся поля титульного листа
     # автор для колонтитула — с титульного листа (подпись «Выполнил»)
     import title_page
