@@ -389,9 +389,10 @@ def build(cfg: dict, base: Path, out: Path):
 def main():
     root = Path(__file__).resolve().parent.parent
     cfg_path = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "gost.yaml"
+    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "templates" / "reference.docx"
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    out = build(cfg, root / "templates" / "reference-base.docx",
-                root / "templates" / "reference.docx")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out = build(cfg, root / "templates" / "reference-base.docx", out_path)
     print(f"шаблон собран: {out}")
 
 

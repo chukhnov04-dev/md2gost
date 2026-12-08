@@ -1,5 +1,4 @@
 """Regression tests for generated DOCX files."""
-import os
 import subprocess
 import sys
 import tempfile
@@ -33,9 +32,6 @@ class DocxRegressionTest(unittest.TestCase):
                 yaml.safe_dump(config, allow_unicode=True, sort_keys=False),
                 encoding="utf-8",
             )
-            reference = ROOT / "templates" / "reference.docx"
-            old_time = reference.stat().st_mtime - 1
-            os.utime(config_path, (old_time, old_time))
             source_path = tmp / "report.md"
             source_path.write_text(source, encoding="utf-8")
             output_dir = tmp / "out"

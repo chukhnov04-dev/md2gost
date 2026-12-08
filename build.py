@@ -13,6 +13,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -298,27 +299,27 @@ def run(cmd: list, quiet=False):
 
 
 def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path):
-    ref = ROOT / "templates" / "reference.docx"
-    if not ref.exists() or ref.stat().st_mtime < cfg_path.stat().st_mtime:
-        print("  обновляю шаблон стилей…")
+    with tempfile.TemporaryDirectory(prefix="md2gost-reference-") as tmp_name:
+        ref = Path(tmp_name) / "reference.docx"
+        print("  создаю шаблон стилей…")
         run([sys.executable, "-W", "ignore",
-             str(ROOT / "scripts" / "make_reference.py"), str(cfg_path)])
+             str(ROOT / "scripts" / "make_reference.py"), str(cfg_path), str(ref)])
 
-    cmd = ["pandoc", str(src),
-           "--lua-filter", str(ROOT / "filters" / "gost.lua"),
-           *filter_meta(cfg),
-           *bib_args(cfg, src),
-           # после citeproc: метит и заголовок списка литературы, если его добавил citeproc
-           "--lua-filter", str(ROOT / "filters" / "headings.lua"),
-           f"--reference-doc={ref}",
-           "--resource-path", str(src.parent),
-           # номера заголовков ставит список Word (postprocess_docx.py), не pandoc:
-           # иначе они впечатались бы в текст и не пересчитывались
-           *toc_args(cfg),
-           # автора в свойства файла пишет postprocess_docx.py; через -M pandoc
-           # вывел бы его ещё и абзацем в начале документа
-           "-o", str(out)]
-    run(cmd)
+        cmd = ["pandoc", str(src),
+               "--lua-filter", str(ROOT / "filters" / "gost.lua"),
+               *filter_meta(cfg),
+               *bib_args(cfg, src),
+               # после citeproc: метит и заголовок списка литературы, если его добавил citeproc
+               "--lua-filter", str(ROOT / "filters" / "headings.lua"),
+               f"--reference-doc={ref}",
+               "--resource-path", str(src.parent),
+               # номера заголовков ставит список Word (postprocess_docx.py), не pandoc:
+               # иначе они впечатались бы в текст и не пересчитывались
+               *toc_args(cfg),
+               # автора в свойства файла пишет postprocess_docx.py; через -M pandoc
+               # вывел бы его ещё и абзацем в начале документа
+               "-o", str(out)]
+        run(cmd)
     run([sys.executable, "-W", "ignore",
          str(ROOT / "scripts" / "postprocess_docx.py"), str(out), str(cfg_path), str(src)])
     return out
