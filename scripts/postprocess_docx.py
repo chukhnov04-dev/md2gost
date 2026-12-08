@@ -787,25 +787,31 @@ def page_numbers(docx: Path, texts: list):
                               capture_output=True, text=True).stdout
     pages = [[_norm(l) for l in pg.splitlines() if l.strip()] for pg in text.split("\f")]
 
-    def on_page(lines, target):
+    def on_page(lines, target, start=0):
         # заголовок может переноситься — склеиваем до трёх строк подряд
-        for i in range(len(lines)):
+        for i in range(start, len(lines)):
             acc = lines[i]
             for k in range(1, 4):
                 if acc == target:
-                    return True
+                    return i + k - 1
                 if not target.startswith(acc) or i + k >= len(lines):
                     break
                 acc = f"{acc} {lines[i + k]}"
-        return False
+        return None
 
-    out, cur = [], 0
+    out, page_cursor, line_cursor = [], 0, 0
     for t in texts:
         target = _norm(t)
-        found = next((i for i in range(cur, len(pages)) if on_page(pages[i], target)), None)
-        out.append(None if found is None else found + 1)
+        found = None
+        for page_index in range(page_cursor, len(pages)):
+            start = line_cursor if page_index == page_cursor else 0
+            line_index = on_page(pages[page_index], target, start)
+            if line_index is not None:
+                found = (page_index, line_index)
+                break
+        out.append(None if found is None else found[0] + 1)
         if found is not None:
-            cur = found
+            page_cursor, line_cursor = found[0], found[1] + 1
     return out
 
 

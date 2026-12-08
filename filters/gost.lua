@@ -85,6 +85,7 @@ end
 
 local counters = { fig = 0, tbl = 0, eq = 0 }
 local labels   = {}   -- исходный id → { num = "3", kind = "fig", anchor = "fig_spec" }
+local anchors  = {}
 local section  = 0    -- номер текущего раздела (для нумерации по разделам)
 
 local CFG_KEY = { fig = "figure", tbl = "table", eq = "equation" }
@@ -98,12 +99,25 @@ local function next_number(kind)
   return tostring(counters[kind])
 end
 
+local function unique_anchor(id)
+  local base = sanitize(id)
+  local anchor = base
+  local suffix = 2
+  while anchors[anchor] do
+    local tail = "_" .. suffix
+    anchor = base:sub(1, 40 - #tail) .. tail
+    suffix = suffix + 1
+  end
+  anchors[anchor] = true
+  return anchor
+end
+
 local DEBUG = os.getenv("GOST_DEBUG") ~= nil
 
 local function register(id, kind)
   if DEBUG then io.stderr:write(("register %s kind=%s section=%d\n"):format(id, kind, section)) end
   local num = next_number(kind)
-  local anchor = sanitize(id)
+  local anchor = unique_anchor(id)
   labels[id] = { num = num, kind = kind, anchor = anchor }
   return num, anchor
 end
