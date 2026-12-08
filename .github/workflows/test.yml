@@ -1,0 +1,39 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install document tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pandoc libreoffice-writer poppler-utils
+
+      - name: Install Python dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --requirement requirements.txt
+
+      - name: Run tests
+        run: |
+          .venv/bin/python -m compileall -q build.py scripts tests
+          .venv/bin/python -m unittest discover -v
+
+      - name: Build and validate DOCX example
+        run: |
+          mkdir .ci-artifacts
+          .venv/bin/python build.py example/report.md --to docx --outdir .ci-artifacts
+          .venv/bin/python scripts/validate_docx.py .ci-artifacts/report.docx
