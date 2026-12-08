@@ -1,0 +1,125 @@
+# Параметры оформления. Правьте этот файл — скрипты его читают.
+# Всё, что требует преподаватель, собрано здесь; ГОСТ 7.32-2017 — значения по умолчанию.
+
+document:
+  author: "[Фамилия И. О.]"          # для колонтитула и свойств файла, если на титуле нет подписей
+                                   # (обычно автор берётся с титульного листа — подпись «Выполнил»)
+  title: "Отчёт"                  # заголовок документа (для свойств файла и LaTeX)
+
+font:
+  family: "Times New Roman"
+  fallback: "Liberation Serif"    # если Times нет в системе
+  mono: "Courier New"
+  size_pt: 14
+  size_pt_small: 12               # подписи, таблицы, колонтитулы
+
+page:
+  margin_left_cm: 3.0
+  margin_right_cm: 1.5
+  margin_top_cm: 2.0
+  margin_bottom_cm: 2.0
+
+paragraph:
+  line_spacing: 1.5
+  first_line_indent_cm: 1.25
+  justify: true
+
+heading:
+  # ГОСТ 7.32-2017: «1 Название», «1.1 Название», точки после номера нет.
+  # auto_number: true — номера расставляются сами: в docx это многоуровневый
+  #   список Word, привязанный к стилям заголовков (вставили раздел в Word —
+  #   остальные перенумеровались), в PDF — счётчики LaTeX. Заголовок без
+  #   номера помечается тегом перед названием: «# [-] Введение».
+  #   Годится и запись pandoc: «# Введение {-}».
+  # auto_number: false — номер пишется в тексте заголовка вручную
+  #   («# 1 Основная часть»), тег по-прежнему просто вырезается.
+  auto_number: true
+  number_depth: 3                  # до какого уровня нумеровать
+  unnumbered_tag: "[-]"
+  dot_after_number: false
+  uppercase_level1: false
+  bold: true
+  page_break_before_level1: true   # раздел первого уровня — с новой страницы
+
+header:                            # верхний колонтитул
+  enabled: true
+  left: "savedate"                 # savedate | filename | author | text:Произвольный текст | none
+  center: "filename"
+  right: "author"
+  date_format: "dd.MM.yyyy"
+  font_size_pt: 10
+  rule: true                       # линия под колонтитулом
+
+footer:                            # нижний колонтитул
+  enabled: true
+  page_number_align: "center"      # left | center | right
+  font_size_pt: 12
+
+figure:
+  caption_template: "Рисунок {n} — {text}"
+  numbering: "continuous"          # continuous | by_section
+  border: true
+  border_width_pt: 1.0
+  border_color: "000000"
+  ref_word: "рисунок"              # для ссылки вида [@fig:x] → «рисунок 3»
+  seq_name: "Рисунок"              # имя счётчика Word в поле SEQ
+
+table:
+  caption_template: "Таблица {n} — {text}"
+  numbering: "continuous"
+  border: true                     # сетка: внешняя рамка и линии между ячейками
+  border_width_pt: 0.5
+  ref_word: "таблица"
+  seq_name: "Таблица"
+
+equation:
+  numbering: "continuous"
+  number_template: "({n})"
+  ref_word: "формула"
+  seq_name: "Формула"
+
+crossref:
+  # true  — номера в подписях становятся полями SEQ, а ссылки на них — полями REF:
+  #          и те, и другие кликабельны И пересчитываются по F9
+  # false — обычные гиперссылки, все номера проставлены при сборке
+  word_ref_fields: true
+
+contents:
+  enabled: true                    # автособираемое содержание: поле Word, обновляется по F9
+  depth: 2                         # до какого уровня заголовков собирать
+  heading: "Содержание"
+  # после сборки поле содержания заполняется готовыми строками с номерами
+  # страниц; страницы берутся из пробной вёрстки в LibreOffice. Без него
+  # строки будут без номеров страниц — Word проставит их сам при открытии
+  fill_pages: true
+
+title_page:
+  # Постоянная часть титульного листа. Тема, дисциплина и подписи меняются
+  # от отчёта к отчёту, поэтому пишутся в YAML-заголовке .md:
+  #   title_page:
+  #     discipline: "Введение в информационные технологии"
+  #     topic: "Оформление шаблонов в Microsoft Word"
+  #     signatures:
+  #       - {role: "Выполнил", position: "студент гр. БИК0000", name: "И. И. Иванов"}
+  #       - {role: "Проверил", position: "д-р техн. наук", name: "П. П. Петров"}
+  # Любое поле отсюда можно переопределить там же; title_page: false — без титула.
+  enabled: true
+  organization:                    # по строке на абзац; \n — перенос внутри абзаца
+    - "Министерство цифрового развития, связи и массовых коммуникаций Российской Федерации"
+    - "Ордена Трудового Красного Знамени федеральное государственное бюджетное образовательное учреждение высшего образования"
+    - "МОСКОВСКИЙ ТЕХНИЧЕСКИЙ УНИВЕРСИТЕТ\nСВЯЗИ И ИНФОРМАТИКИ"
+    - "(МТУСИ)"
+  faculty: "Факультет «Радио и телевидение»"
+  department: "Кафедра «Радиотехнические системы»"
+  udk: "004"                       # пусто — строки «УДК» не будет
+  work_type: "ОТЧЁТ"
+  city: "Москва"
+  year: ""                         # пусто — текущий год
+  gap_before_title_pt: 72          # отступ над «ОТЧЁТ» (только docx; в PDF — \vfill)
+  gap_before_signatures_pt: 96     # отступ над подписями
+
+bibliography:
+  file: "refs.bib"
+  csl: "gost-r-7-0-5-2008-numeric.csl"   # лежит рядом; при отсутствии — нумерованный стиль по умолчанию
+  link_citations: true                    # [1] кликабельна и ведёт к записи
+  heading: "Список использованных источников"

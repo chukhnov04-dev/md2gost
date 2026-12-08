@@ -1,0 +1,164 @@
+% Шаблон pandoc → LaTeX, оформление по ГОСТ 7.32-2017.
+% Значения подставляет build.py из gost.yaml (переменные gost*).
+\documentclass[$if(fontsize)$$fontsize$$else$14pt$endif$,a4paper]{extarticle}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T2A]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+  \setmainfont{$if(gostfont)$$gostfont$$else$Liberation Serif$endif$}[Ligatures=TeX]
+  \setmonofont{$if(gostmono)$$gostmono$$else$Liberation Mono$endif$}[Scale=0.9]
+\fi
+
+% Язык: под XeTeX/LuaTeX — polyglossia, под pdfTeX — babel.
+% Если нужного языкового пакета в системе нет, документ всё равно соберётся.
+\ifPDFTeX
+  \IfFileExists{russian.ldf}{\usepackage[english,russian]{babel}}{}
+\else
+  \IfFileExists{gloss-russian.ldf}{%
+    \usepackage{polyglossia}%
+    \setmainlanguage{russian}%
+    \setotherlanguage{english}%
+  }{}
+\fi
+
+\usepackage{geometry}
+\geometry{
+  left=$if(gostleft)$$gostleft$$else$30mm$endif$,
+  right=$if(gostright)$$gostright$$else$15mm$endif$,
+  top=$if(gosttop)$$gosttop$$else$20mm$endif$,
+  bottom=$if(gostbottom)$$gostbottom$$else$20mm$endif$,
+  headheight=16pt, headsep=10mm, footskip=10mm
+}
+
+\usepackage{setspace}
+\setstretch{$if(gostspacing)$$gostspacing$$else$1.5$endif$}
+\setlength{\parindent}{$if(gostindent)$$gostindent$$else$12.5mm$endif$}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+% масштабирование рисунков как в стандартном шаблоне pandoc:
+% картинка не вылезает за поля и не искажается
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc}
+\usepackage{float}
+\floatplacement{figure}{htbp}
+\floatplacement{table}{htbp}
+\usepackage{microtype}
+
+% --- заголовки: «1 Название», без точки после номера ---
+\usepackage{titlesec}
+\titleformat{\section}{\normalfont\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalfont\bfseries}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalfont\bfseries}{\thesubsubsection}{1em}{}
+\titlespacing*{\section}{\parindent}{12pt}{12pt}
+\titlespacing*{\subsection}{\parindent}{12pt}{12pt}
+\titlespacing*{\subsubsection}{\parindent}{12pt}{12pt}
+\setcounter{secnumdepth}{$if(gostsecnum)$$gostsecnum$$else$-1$endif$}
+$if(gostsectionbreak)$
+% раздел первого уровня — с новой страницы (и \section*, и содержание)
+\newcommand{\sectionbreak}{\clearpage}
+$endif$
+
+% --- подписи: номер уже вписан фильтром, поэтому свой ярлык убираем ---
+\usepackage{caption}
+\captionsetup{labelformat=empty, labelsep=none, font=small, skip=6pt}
+\captionsetup[figure]{justification=centering, position=below}
+\captionsetup[table]{justification=raggedright, singlelinecheck=false, position=above}
+
+% --- колонтитулы ---
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{$if(gostheadrule)$$gostheadrule$$else$0.4pt$endif$}
+\fancyhead[L]{\small $gostheaderleft$}
+\fancyhead[C]{\small $gostheadercenter$}
+\fancyhead[R]{\small $gostheaderright$}
+\fancyfoot[$if(gostpagealign)$$gostpagealign$$else$C$endif$]{\thepage}
+
+% --- чёрная окантовка рисунков ---
+$if(gostfigureborder)$
+\setlength{\fboxsep}{0pt}
+\setlength{\fboxrule}{$gostborderwidth$}
+\let\gostincludegraphics\includegraphics
+\renewcommand{\includegraphics}[2][]{\fbox{\gostincludegraphics[#1]{#2}}}
+$endif$
+
+% --- ссылки ---
+\usepackage[unicode,hidelinks,bookmarksnumbered]{hyperref}
+\hypersetup{
+  pdftitle={$if(title)$$title$$endif$},
+  pdfauthor={$if(author)$$author$$endif$},
+  linktoc=all
+}
+\usepackage{bookmark}
+
+% pandoc-служебное
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\pandocbounded}[1]{#1}
+
+% окружение для списка литературы, который собирает citeproc
+$if(csl-refs)$
+% definitions for citeproc citations (pandoc 3.x)
+\NewDocumentCommand\citeproctext{}{}
+\NewDocumentCommand\citeproc{mm}{%
+  \begingroup\def\citeproctext{#2}\cite{#1}\endgroup}
+\makeatletter
+ \let\@cite@ofmt\@firstofone
+ \def\@biblabel#1{}
+ \def\@cite#1#2{{#1\if@tempswa , #2\fi}}
+\makeatother
+\newlength{\cslhangindent}\setlength{\cslhangindent}{1.5em}
+\newlength{\csllabelwidth}\setlength{\csllabelwidth}{3em}
+\newenvironment{CSLReferences}[2] % #1 hanging-indent, #2 entry-spacing
+ {\begin{list}{}{%
+  \setlength{\itemindent}{0pt}
+  \setlength{\leftmargin}{0pt}
+  \setlength{\parsep}{0pt}
+  \ifodd #1
+   \setlength{\leftmargin}{\cslhangindent}
+   \setlength{\itemindent}{-1\cslhangindent}
+  \fi
+  \setlength{\itemsep}{#2\baselineskip}}}
+ {\end{list}}
+\usepackage{calc}
+\newcommand{\CSLBlock}[1]{\hfill\break\parbox[t]{\linewidth}{\strut\ignorespaces#1\strut}}
+\newcommand{\CSLLeftMargin}[1]{\parbox[t]{\csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLRightInline}[1]{\parbox[t]{\linewidth - \csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
+$endif$
+$if(highlighting-macros)$
+$highlighting-macros$
+$endif$
+$for(header-includes)$
+$header-includes$
+$endfor$
+
+\begin{document}
+$if(gosttitlepage)$
+$gosttitlepage$
+$elseif(title)$
+\begin{center}
+  {\large\bfseries $title$}\par
+  $if(author)$\medskip $author$\par$endif$
+  $if(date)$\medskip $date$\par$endif$
+\end{center}
+\bigskip
+$endif$
+
+$if(toc)$
+\tableofcontents
+\newpage
+$endif$
+
+$body$
+
+\end{document}
