@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from gost_config import ConfigError, load_config  # type: ignore[reportMissingImports]  # noqa: E402
 import title_page  # noqa: E402
+from validate_docx import validate_docx  # type: ignore[reportMissingImports]  # noqa: E402
 
 
 def mm(value_cm) -> str:
@@ -232,6 +233,14 @@ def run(cmd: list, quiet=False):
     return res
 
 
+def validate_generated_docx(path: Path):
+    errors = validate_docx(path)
+    if errors:
+        details = "\n".join(f"- {error}" for error in errors)
+        raise SystemExit(f"DOCX validation failed:\n{details}")
+    print("  DOCX validation: OK")
+
+
 def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path):
     with tempfile.TemporaryDirectory(prefix="md2gost-reference-") as tmp_name:
         ref = Path(tmp_name) / "reference.docx"
@@ -256,6 +265,7 @@ def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path):
         run(cmd)
     run([sys.executable, "-W", "ignore",
          str(ROOT / "scripts" / "postprocess_docx.py"), str(out), str(cfg_path), str(src)])
+    validate_generated_docx(out)
     return out
 
 

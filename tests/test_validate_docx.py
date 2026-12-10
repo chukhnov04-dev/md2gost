@@ -19,7 +19,7 @@ def w(tag: str) -> str:
 
 
 class DocxValidationTest(unittest.TestCase):
-    def build_docx(self, directory: Path) -> Path:
+    def build_docx(self, directory: Path) -> tuple[Path, subprocess.CompletedProcess]:
         config = yaml.safe_load((ROOT / "gost.yaml").read_text(encoding="utf-8"))
         config["contents"]["enabled"] = False
         config_path = directory / "gost.yaml"
@@ -30,7 +30,7 @@ class DocxValidationTest(unittest.TestCase):
         source = directory / "report.md"
         source.write_text("---\ntitle_page: false\n---\n\n# Test\n", encoding="utf-8")
         output = directory / "out"
-        subprocess.run(
+        result = subprocess.run(
             [
                 sys.executable,
                 str(ROOT / "build.py"),
@@ -44,7 +44,7 @@ class DocxValidationTest(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        return output / "report.docx"
+        return output / "report.docx", result
 
     def run_validator(self, docx: Path) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -55,14 +55,15 @@ class DocxValidationTest(unittest.TestCase):
 
     def test_accepts_generated_document(self):
         with tempfile.TemporaryDirectory() as tmp_name:
-            result = self.run_validator(self.build_docx(Path(tmp_name)))
+            docx, _ = self.build_docx(Path(tmp_name))
+            result = self.run_validator(docx)
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("DOCX validation: OK", result.stdout)
 
     def test_rejects_ref_field_without_bookmark(self):
         with tempfile.TemporaryDirectory() as tmp_name:
-            docx = self.build_docx(Path(tmp_name))
+            docx, _ = self.build_docx(Path(tmp_name))
             with zipfile.ZipFile(docx) as source:
                 parts = {item.filename: source.read(item.filename) for item in source.infolist()}
             root = ET.fromstring(parts["word/document.xml"])
@@ -80,6 +81,12 @@ class DocxValidationTest(unittest.TestCase):
 
         self.assertNotEqual(0, result.returncode)
         self.assertIn("missing REF target 'absent'", result.stderr)
+
+    def test_build_reports_semantic_validation_success(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            _, result = self.build_docx(Path(tmp_name))
+
+        self.assertIn("DOCX validation: OK", result.stdout)
 
 
 if __name__ == "__main__":
