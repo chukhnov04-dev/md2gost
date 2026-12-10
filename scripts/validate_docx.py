@@ -20,6 +20,7 @@ FIELD_TARGETS = (
     ("REF", re.compile(r"\bREF\s+([^\s\\]+)")),
     ("PAGEREF", re.compile(r"\bPAGEREF\s+([^\s\\]+)")),
 )
+TOC_PAGE_MARKER = "MD2GOST_TOC_"
 
 
 def word_xml_parts(parts: dict[str, bytes]) -> dict[str, etree._Element]:
@@ -68,9 +69,15 @@ def validate_docx(path: Path) -> list[str]:
                 match = pattern.search(instruction)
                 if match and match.group(1) not in bookmarks:
                     errors.append(f"{name}: missing {field_type} target '{match.group(1)}'")
+        for hyperlink in root.iter(w("hyperlink")):
+            anchor = hyperlink.get(w("anchor"))
+            if anchor and anchor not in bookmarks:
+                errors.append(f"{name}: missing hyperlink target '{anchor}'")
         text = "".join(node.text or "" for node in root.iter(w("t")))
         if "[-]" in text:
             errors.append(f"{name}: unremoved heading tag '[-]'")
+        if TOC_PAGE_MARKER in text:
+            errors.append(f"{name}: unremoved TOC page marker")
 
     return errors
 

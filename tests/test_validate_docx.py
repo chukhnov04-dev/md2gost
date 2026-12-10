@@ -82,6 +82,48 @@ class DocxValidationTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("missing REF target 'absent'", result.stderr)
 
+    def test_rejects_internal_hyperlink_without_bookmark(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            docx, _ = self.build_docx(Path(tmp_name))
+            with zipfile.ZipFile(docx) as source:
+                parts = {item.filename: source.read(item.filename) for item in source.infolist()}
+            root = ET.fromstring(parts["word/document.xml"])
+            body = root.find(w("body"))
+            assert body is not None
+            paragraph = ET.Element(w("p"))
+            hyperlink = ET.SubElement(paragraph, w("hyperlink"))
+            hyperlink.set(w("anchor"), "absent")
+            body.insert(0, paragraph)
+            parts["word/document.xml"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as target:
+                for name, data in parts.items():
+                    target.writestr(name, data)
+            result = self.run_validator(docx)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing hyperlink target 'absent'", result.stderr)
+
+    def test_rejects_leaked_toc_page_marker(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            docx, _ = self.build_docx(Path(tmp_name))
+            with zipfile.ZipFile(docx) as source:
+                parts = {item.filename: source.read(item.filename) for item in source.infolist()}
+            root = ET.fromstring(parts["word/document.xml"])
+            body = root.find(w("body"))
+            assert body is not None
+            paragraph = ET.Element(w("p"))
+            run = ET.SubElement(paragraph, w("r"))
+            ET.SubElement(run, w("t")).text = "MD2GOST_TOC_1"
+            body.insert(0, paragraph)
+            parts["word/document.xml"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as target:
+                for name, data in parts.items():
+                    target.writestr(name, data)
+            result = self.run_validator(docx)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("unremoved TOC page marker", result.stderr)
+
     def test_build_reports_semantic_validation_success(self):
         with tempfile.TemporaryDirectory() as tmp_name:
             _, result = self.build_docx(Path(tmp_name))
