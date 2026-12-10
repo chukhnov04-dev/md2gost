@@ -90,6 +90,26 @@ class DocxRegressionTest(unittest.TestCase):
 
         self.assertEqual([2, 3], pages)
 
+    def test_toc_ignores_body_text_that_matches_a_later_heading(self):
+        document = self.build_docx(
+            "---\ntitle_page: false\n---\n\n"
+            "# First\n\nIntroduction\n\n"
+            "# [-] Introduction\n\nSecond section text.\n",
+            contents=True,
+        )
+        pages = []
+        for paragraph in document.findall(f".//{{{W}}}p"):
+            text = "".join(node.text or "" for node in paragraph.findall(f".//{{{W}}}t"))
+            if not text.startswith("Introduction"):
+                continue
+            for field in paragraph.findall(f".//{{{W}}}fldSimple"):
+                instruction = field.get(f"{{{W}}}instr") or ""
+                if instruction.strip().startswith("PAGEREF"):
+                    value = "".join(node.text or "" for node in field.findall(f".//{{{W}}}t"))
+                    pages.append(int(value))
+
+        self.assertEqual([3], pages)
+
     def test_uppercase_level1_changes_first_level_heading_text(self):
         document = self.build_docx(
             "---\ntitle_page: false\n---\n\n# Mixed Case Heading\n",

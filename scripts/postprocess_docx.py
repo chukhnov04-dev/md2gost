@@ -644,6 +644,7 @@ def number_headings(root, styles_root, numbering_root, cfg, unnumbered) -> int:
 # --- 7. содержание ----------------------------------------------------------
 
 TOC_BOOKMARK = "_Toc_gost_"
+TOC_PAGE_MARKER = "MD2GOST_TOC_"
 
 
 def _p_text(p) -> str:
@@ -663,7 +664,7 @@ def fill_toc(root, styles_root, cfg, unnumbered) -> list:
     закладку у заголовка и поле PAGEREF с номером страницы. Поле TOC при
     этом остаётся полем — Word по F9 соберёт его заново.
 
-    Возвращает [(текст заголовка, w:t с номером страницы)] для разметки страниц.
+    Возвращает [(bookmark, w:t с номером страницы)] для разметки страниц.
     """
     instr = next((it for it in root.iter(w("instrText"))
                   if (it.text or "").strip().startswith("TOC")), None)
@@ -745,7 +746,7 @@ def fill_toc(root, styles_root, cfg, unnumbered) -> list:
         fld.set(w("instr"), f" PAGEREF {name} \\h ")
         page_run = _run_with_text("")
         fld.append(page_run)
-        pages.append((text, page_run.find(w("t"))))
+        pages.append((name, page_run.find(w("t"))))
         paras.append(p)
 
     first = paras[0]
@@ -762,59 +763,56 @@ def fill_toc(root, styles_root, cfg, unnumbered) -> list:
     return pages
 
 
-def _norm(s: str) -> str:
-    return " ".join(s.split())
+def _toc_page_marker(marker: str):
+    """Create a nearly invisible marker for a temporary DOCX copy."""
+    run = etree.Element(w("r"))
+    rpr = etree.SubElement(run, w("rPr"))
+    etree.SubElement(rpr, w("color")).set(w("val"), "FFFFFF")
+    etree.SubElement(rpr, w("sz")).set(w("val"), "2")
+    etree.SubElement(rpr, w("szCs")).set(w("val"), "2")
+    text = etree.SubElement(run, w("t"))
+    text.text = marker
+    return run
 
 
-def page_numbers(docx: Path, texts: list):
-    """Номера страниц заголовков по пробной вёрстке в LibreOffice.
+def _toc_marker_copy(docx: Path, destination: Path, anchors: list[str]):
+    """Write a temporary DOCX with one marker next to each TOC bookmark."""
+    with zipfile.ZipFile(docx) as zin:
+        items = zin.infolist()
+        parts = {item.filename: zin.read(item.filename) for item in items}
+    root = etree.fromstring(parts["word/document.xml"])
+    starts = {item.get(w("name")): item for item in root.iter(w("bookmarkStart"))}
+    for index, anchor in enumerate(anchors, start=1):
+        bookmark = starts.get(anchor)
+        if bookmark is not None:
+            bookmark.addnext(_toc_page_marker(f"{TOC_PAGE_MARKER}{index}"))
+    parts["word/document.xml"] = _xml(root)
+    _write_package(destination, items, parts)
 
-    Документ переводится в PDF, текст каждой страницы просматривается
-    по порядку. Строка содержания заканчивается точками и номером,
-    поэтому с самим заголовком она не совпадёт.
-    """
+
+def page_numbers(docx: Path, anchors: list[str]):
+    """Get TOC page numbers from unique markers in a temporary PDF."""
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if soffice is None or shutil.which("pdftotext") is None:
         return None
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp_name:
+        tmp = Path(tmp_name)
+        marked_docx = tmp / docx.name
+        _toc_marker_copy(docx, marked_docx, anchors)
         # отдельный профиль: иначе мешает уже открытый LibreOffice
-        profile = Path(tmp, "profile").as_uri()
+        profile = (tmp / "profile").as_uri()
         subprocess.run([soffice, f"-env:UserInstallation={profile}", "--headless",
-                        "--convert-to", "pdf", "--outdir", tmp, str(docx)],
+                        "--convert-to", "pdf", "--outdir", str(tmp), str(marked_docx)],
                        capture_output=True, timeout=300)
-        pdf = Path(tmp, docx.stem + ".pdf")
+        pdf = tmp / f"{docx.stem}.pdf"
         if not pdf.exists():
             return None
         text = subprocess.run(["pdftotext", "-layout", str(pdf), "-"],
                               capture_output=True, text=True).stdout
-    pages = [[_norm(l) for l in pg.splitlines() if l.strip()] for pg in text.split("\f")]
-
-    def on_page(lines, target, start=0):
-        # заголовок может переноситься — склеиваем до трёх строк подряд
-        for i in range(start, len(lines)):
-            acc = lines[i]
-            for k in range(1, 4):
-                if acc == target:
-                    return i + k - 1
-                if not target.startswith(acc) or i + k >= len(lines):
-                    break
-                acc = f"{acc} {lines[i + k]}"
-        return None
-
-    out, page_cursor, line_cursor = [], 0, 0
-    for t in texts:
-        target = _norm(t)
-        found = None
-        for page_index in range(page_cursor, len(pages)):
-            start = line_cursor if page_index == page_cursor else 0
-            line_index = on_page(pages[page_index], target, start)
-            if line_index is not None:
-                found = (page_index, line_index)
-                break
-        out.append(None if found is None else found[0] + 1)
-        if found is not None:
-            page_cursor, line_cursor = found[0], found[1] + 1
-    return out
+    pages = text.split("\f")
+    return [next((number for number, page in enumerate(pages, start=1)
+                  if f"{TOC_PAGE_MARKER}{index}" in page), None)
+            for index in range(1, len(anchors) + 1)]
 
 
 def set_author_fields(xml_bytes: bytes, author: str):
@@ -916,7 +914,7 @@ def process(path: Path, cfg: dict, title_page=None, author=None) -> dict:
 
     # номера страниц в содержании: свёрстываем готовый файл и проставляем
     if toc_pages and cfg["contents"].get("fill_pages", True):
-        nums = page_numbers(path, [t for t, _ in toc_pages])
+        nums = page_numbers(path, [name for name, _ in toc_pages])
         if nums is None:
             print("  LibreOffice или pdftotext не найдены — номера страниц "
                   "в содержании проставит Word при открытии")
