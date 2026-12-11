@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from gost_config import ConfigError, load_config  # type: ignore[reportMissingImports]  # noqa: E402
 import title_page  # noqa: E402
 from validate_docx import validate_docx  # type: ignore[reportMissingImports]  # noqa: E402
+from validate_pdf import validate_pdf  # type: ignore[reportMissingImports]  # noqa: E402
 
 
 def mm(value_cm) -> str:
@@ -260,6 +261,14 @@ def validate_generated_docx(path: Path):
     print("  DOCX validation: OK")
 
 
+def validate_generated_pdf(path: Path):
+    errors = validate_pdf(path)
+    if errors:
+        details = "\n".join(f"- {error}" for error in errors)
+        raise SystemExit(f"PDF validation failed:\n{details}")
+    print("  PDF validation: OK")
+
+
 @contextmanager
 def reference_directory(keep_temp: bool):
     if keep_temp:
@@ -319,6 +328,7 @@ def build_pdf(src: Path, out: Path, cfg: dict, timeout=DEFAULT_TIMEOUT, verbose=
            *latex_vars(cfg, src),
            "-o", str(out)]
     run(cmd, timeout=timeout, verbose=verbose)
+    validate_generated_pdf(out)
     return out
 
 
@@ -338,6 +348,7 @@ def doctor(cfg_path: Path) -> int:
         ("pandoc", ("pandoc",)),
         ("LibreOffice", ("soffice", "libreoffice")),
         ("pdftotext", ("pdftotext",)),
+        ("pdfinfo", ("pdfinfo",)),
         ("XeLaTeX or LuaLaTeX", ("xelatex", "lualatex")),
         ("fc-list", ("fc-list",)),
     )

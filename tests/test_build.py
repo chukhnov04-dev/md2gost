@@ -21,6 +21,7 @@ class BuildCommandTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("environment: OK", result.stdout)
         self.assertIn("pandoc:", result.stdout)
+        self.assertIn("pdfinfo:", result.stdout)
 
     def test_timeout_stops_build_with_clear_message(self):
         with tempfile.TemporaryDirectory() as tmp_name:
