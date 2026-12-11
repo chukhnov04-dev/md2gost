@@ -43,13 +43,13 @@ def word_xml_parts(parts: dict[str, bytes]) -> dict[str, etree._Element]:
     return roots
 
 
-def relationship_ids(parts: dict[str, bytes], part_name: str) -> set[str]:
+def relationships(parts: dict[str, bytes], part_name: str) -> dict[str, etree._Element]:
     directory, filename = part_name.rsplit("/", 1)
     relations_name = f"{directory}/_rels/{filename}.rels"
     if relations_name not in parts:
-        return set()
+        return {}
     root = etree.fromstring(parts[relations_name])
-    return {item.get("Id") for item in root.iter(f"{{{REL}}}Relationship") if item.get("Id")}
+    return {item.get("Id"): item for item in root.iter(f"{{{REL}}}Relationship") if item.get("Id")}
 
 
 def validate_docx(path: Path) -> list[str]:
@@ -93,13 +93,15 @@ def validate_docx(path: Path) -> list[str]:
             bookmarks.add(anchor)
             if anchor.startswith("nonum_"):
                 errors.append(f"unremoved control bookmark '{anchor}'")
+        for identifier in end_ids - start_ids:
+            errors.append(f"{name}: bookmark end '{identifier}' has no matching start")
 
     for name, root in roots.items():
         try:
-            relations = relationship_ids(parts, name)
+            relations = relationships(parts, name)
         except etree.XMLSyntaxError as exc:
             errors.append(f"{name}: invalid relationship XML: {exc}")
-            relations = set()
+            relations = {}
         for field in root.iter(w("fldSimple")):
             instruction = field.get(w("instr")) or ""
             for field_type, pattern in FIELD_TARGETS:
@@ -116,6 +118,8 @@ def validate_docx(path: Path) -> list[str]:
                 errors.append(f"{name}: image without an embed relationship")
             elif identifier not in relations:
                 errors.append(f"{name}: missing image relationship '{identifier}'")
+            elif not (relations[identifier].get("Type") or "").endswith("/image"):
+                errors.append(f"{name}: image relationship '{identifier}' is not an image")
         text = "".join(node.text or "" for node in root.iter(w("t")))
         if "[-]" in text:
             errors.append(f"{name}: unremoved heading tag '[-]'")
