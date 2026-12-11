@@ -12,10 +12,20 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
 
 def w(tag: str) -> str:
     return f"{{{W}}}{tag}"
+
+
+def a(tag: str) -> str:
+    return f"{{{A}}}{tag}"
+
+
+def r(tag: str) -> str:
+    return f"{{{R}}}{tag}"
 
 
 class DocxValidationTest(unittest.TestCase):
@@ -123,6 +133,62 @@ class DocxValidationTest(unittest.TestCase):
 
         self.assertNotEqual(0, result.returncode)
         self.assertIn("unremoved TOC page marker", result.stderr)
+
+    def test_rejects_bookmark_without_matching_end(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            docx, _ = self.build_docx(Path(tmp_name))
+            with zipfile.ZipFile(docx) as source:
+                parts = {item.filename: source.read(item.filename) for item in source.infolist()}
+            root = ET.fromstring(parts["word/document.xml"])
+            body = root.find(w("body"))
+            assert body is not None
+            bookmark = ET.Element(w("bookmarkStart"))
+            bookmark.set(w("id"), "999")
+            bookmark.set(w("name"), "dangling")
+            body.insert(0, bookmark)
+            parts["word/document.xml"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as target:
+                for name, data in parts.items():
+                    target.writestr(name, data)
+            result = self.run_validator(docx)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("bookmark 'dangling' has no matching end", result.stderr)
+
+    def test_rejects_image_without_relationship(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            docx, _ = self.build_docx(Path(tmp_name))
+            with zipfile.ZipFile(docx) as source:
+                parts = {item.filename: source.read(item.filename) for item in source.infolist()}
+            root = ET.fromstring(parts["word/document.xml"])
+            body = root.find(w("body"))
+            assert body is not None
+            image = ET.Element(a("blip"))
+            image.set(r("embed"), "rIdMissing")
+            body.insert(0, image)
+            parts["word/document.xml"] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as target:
+                for name, data in parts.items():
+                    target.writestr(name, data)
+            result = self.run_validator(docx)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing image relationship 'rIdMissing'", result.stderr)
+
+    def test_rejects_invalid_relationship_xml_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            docx, _ = self.build_docx(Path(tmp_name))
+            with zipfile.ZipFile(docx) as source:
+                parts = {item.filename: source.read(item.filename) for item in source.infolist()}
+            parts["word/_rels/document.xml.rels"] = b"not XML"
+            with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as target:
+                for name, data in parts.items():
+                    target.writestr(name, data)
+            result = self.run_validator(docx)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("invalid relationship XML", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_build_reports_semantic_validation_success(self):
         with tempfile.TemporaryDirectory() as tmp_name:

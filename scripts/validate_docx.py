@@ -10,10 +10,21 @@ from lxml import etree  # type: ignore[reportAttributeAccessIssue]
 
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 def w(tag: str) -> str:
     return f"{{{W}}}{tag}"
+
+
+def a(tag: str) -> str:
+    return f"{{{A}}}{tag}"
+
+
+def r(tag: str) -> str:
+    return f"{{{R}}}{tag}"
 
 
 FIELD_TARGETS = (
@@ -30,6 +41,15 @@ def word_xml_parts(parts: dict[str, bytes]) -> dict[str, etree._Element]:
             continue
         roots[name] = etree.fromstring(data)
     return roots
+
+
+def relationship_ids(parts: dict[str, bytes], part_name: str) -> set[str]:
+    directory, filename = part_name.rsplit("/", 1)
+    relations_name = f"{directory}/_rels/{filename}.rels"
+    if relations_name not in parts:
+        return set()
+    root = etree.fromstring(parts[relations_name])
+    return {item.get("Id") for item in root.iter(f"{{{REL}}}Relationship") if item.get("Id")}
 
 
 def validate_docx(path: Path) -> list[str]:
@@ -51,11 +71,23 @@ def validate_docx(path: Path) -> list[str]:
     errors = []
     bookmarks = set()
     for name, root in roots.items():
-        for bookmark in root.iter(w("bookmarkStart")):
+        starts = list(root.iter(w("bookmarkStart")))
+        end_ids = {bookmark.get(w("id")) for bookmark in root.iter(w("bookmarkEnd"))}
+        start_ids = set()
+        for bookmark in starts:
             anchor = bookmark.get(w("name")) or ""
             if not anchor:
                 errors.append(f"{name}: bookmark without a name")
                 continue
+            identifier = bookmark.get(w("id"))
+            if not identifier:
+                errors.append(f"{name}: bookmark '{anchor}' without an id")
+            elif identifier in start_ids:
+                errors.append(f"{name}: duplicate bookmark id '{identifier}'")
+            else:
+                start_ids.add(identifier)
+                if identifier not in end_ids:
+                    errors.append(f"{name}: bookmark '{anchor}' has no matching end")
             if anchor in bookmarks:
                 errors.append(f"duplicate bookmark '{anchor}'")
             bookmarks.add(anchor)
@@ -63,6 +95,11 @@ def validate_docx(path: Path) -> list[str]:
                 errors.append(f"unremoved control bookmark '{anchor}'")
 
     for name, root in roots.items():
+        try:
+            relations = relationship_ids(parts, name)
+        except etree.XMLSyntaxError as exc:
+            errors.append(f"{name}: invalid relationship XML: {exc}")
+            relations = set()
         for field in root.iter(w("fldSimple")):
             instruction = field.get(w("instr")) or ""
             for field_type, pattern in FIELD_TARGETS:
@@ -73,6 +110,12 @@ def validate_docx(path: Path) -> list[str]:
             anchor = hyperlink.get(w("anchor"))
             if anchor and anchor not in bookmarks:
                 errors.append(f"{name}: missing hyperlink target '{anchor}'")
+        for image in root.iter(a("blip")):
+            identifier = image.get(r("embed"))
+            if not identifier:
+                errors.append(f"{name}: image without an embed relationship")
+            elif identifier not in relations:
+                errors.append(f"{name}: missing image relationship '{identifier}'")
         text = "".join(node.text or "" for node in root.iter(w("t")))
         if "[-]" in text:
             errors.append(f"{name}: unremoved heading tag '[-]'")
