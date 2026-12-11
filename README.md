@@ -1,302 +1,261 @@
-# Markdown → docx/PDF по ГОСТ 7.32-2017
+# md2gost
 
-Конвейер: текст пишется в Markdown, оформление берётся из `gost.yaml`,
-на выходе — Word-файл и/или PDF. Источник правды один, поэтому нумерация
-рисунков, таблиц, формул и источников всегда согласована: достаточно пересобрать.
+`md2gost` builds DOCX and PDF reports from Markdown. It applies the default rules of GOST 7.32-2017.
 
-## Установка (Arch Linux)
+The Markdown file is the source of truth. Rebuild the output after you change text, figures, tables, equations, or references.
+
+## Output
+
+The build can create:
+
+- a DOCX file for Microsoft Word;
+- a PDF file from XeLaTeX or LuaLaTeX;
+- both files in one command.
+
+The DOCX build adds Word fields for page numbers, captions, cross-references, headers, and contents. The PDF build uses `templates/gost.latex`.
+
+## Requirements
+
+Required for all builds:
+
+- Python 3;
+- Pandoc;
+- packages from `requirements.txt`.
+
+Required for DOCX page numbers in the contents:
+
+- LibreOffice;
+- Poppler `pdftotext`.
+
+Required for PDF:
+
+- XeLaTeX or LuaLaTeX;
+- Poppler `pdfinfo`.
+
+On Arch Linux, install the main tools with:
 
 ```bash
-sudo pacman -S pandoc-cli python-yaml python-lxml \
-               texlive-basic texlive-latexextra texlive-fontsrecommended \
-               texlive-langcyrillic ttf-liberation
-yay -S python-docx            # или: pip install --user python-docx
+sudo pacman -S pandoc-cli libreoffice-fresh poppler \
+  texlive-basic texlive-latexextra texlive-fontsrecommended \
+  texlive-langcyrillic ttf-liberation
 ```
 
-Для docx достаточно первых трёх пакетов и `python-docx`; TeX нужен только для PDF.
-LibreOffice (`sudo pacman -S libreoffice-fresh`) нужен, чтобы проставить номера
-страниц в содержании docx; без него содержание соберётся без них.
-Шрифт Times New Roman в Linux обычно не установлен — скрипт сам подставит
-Liberation Serif (метрически совместим) и скажет об этом.
-
-## Запуск
+Create the Python environment:
 
 ```bash
-python3 build.py example/report.md                 # → report.docx
-python3 build.py example/report.md --to pdf        # → report.pdf
-python3 build.py example/report.md --to all        # оба
-python3 build.py report.md --config kafedra.yaml   # другой набор правил
+python3 -m venv .venv
+.venv/bin/pip install --requirement requirements.txt
 ```
 
-## Что закрыто из требований руководителя
+Run an environment check before the first build:
 
-| Требование | Как сделано |
-|---|---|
-| Все ссылки гипертекстом | Ссылки Markdown и URL в списке литературы становятся рабочими гиперссылками |
-| `[1]` кликабельна и ведёт к записи | citeproc + `link-citations`, закладки `ref-*` в списке источников |
-| Динамические ссылки на рисунки и таблицы | Поля `REF … \h`: кликабельны **и** обновляются по F9 как родные перекрёстные ссылки Word |
-| Номера в самих подписях динамические | Поля `SEQ Рисунок \* ARABIC` (при нумерации по разделам — `STYLEREF 1 \s` + `SEQ … \s 1`), как у встроенных названий Word |
-| Колонтитул: дата изменения, имя файла, автор | Поля `SAVEDATE`, `FILENAME`, `AUTHOR` — обновляются самим Word, без пересборки |
-| Номер страницы по центру внизу | Поле `PAGE`, выравнивание из конфига |
-| Чёрная окантовка рисунков | Свойство объекта (`a:ln`), а не рамка, впечатанная в картинку |
-| Формулы в режиме «уравнение» | Пандок пишет OMML — это родной объект уравнения Word, редактируемый |
-| Содержание собирается само | Поле `TOC \o`, заполненное при сборке строками с номерами страниц; по F9 Word собирает его заново |
-| Нумерация заголовков | Многоуровневый список Word на стилях Heading 1–3 — номера живые, как у встроенной нумерации |
-| Таблицы сеткой | Рамка и линии между ячейками — в стиле `Table` (docx) и `|…|` + `\hline` в `longtable` (PDF) |
-| Титульный лист | Собирается из `gost.yaml` и YAML-заголовка `.md`; без номера страницы, но считается первой |
+```bash
+.venv/bin/python build.py --doctor
+```
 
-## Разметка в Markdown
+The command checks external tools, Python packages, project files, the configuration, and the main font.
+
+## Quick start
+
+```bash
+# Build DOCX.
+.venv/bin/python build.py example/report.md
+
+# Build PDF.
+.venv/bin/python build.py example/report.md --to pdf
+
+# Build DOCX and PDF.
+.venv/bin/python build.py example/report.md --to all
+
+# Use another configuration file.
+.venv/bin/python build.py report.md --config department.yaml
+
+# Write files to another directory.
+.venv/bin/python build.py report.md --to all --outdir build
+```
+
+Useful build options:
+
+```bash
+# Stop one external command after 120 seconds.
+.venv/bin/python build.py report.md --timeout 120
+
+# Print external commands and their output.
+.venv/bin/python build.py report.md --verbose
+
+# Keep the temporary generated reference.docx.
+.venv/bin/python build.py report.md --keep-temp
+```
+
+`--keep-temp` prints the directory path. Remove that directory after debugging.
+
+## Validation
+
+The build validates each generated output file automatically.
+
+Run validation again when you need a separate check:
+
+```bash
+.venv/bin/python scripts/validate_docx.py report.docx
+.venv/bin/python scripts/validate_pdf.py report.pdf
+```
+
+DOCX validation checks, among other items:
+
+- readable DOCX package and Word XML;
+- valid bookmark pairs and unique bookmark names;
+- REF, PAGEREF, and internal hyperlink targets;
+- image relationships;
+- removed control tags and temporary TOC markers.
+
+PDF validation checks that `pdfinfo` can read the file and reports at least one page.
+
+## Configuration
+
+`gost.yaml` contains report style settings. It controls:
+
+- fonts and font sizes;
+- page margins and paragraph formatting;
+- heading numbering;
+- header and footer fields;
+- figure, table, and equation captions;
+- cross-references;
+- contents;
+- title page data;
+- bibliography settings.
+
+The loader rejects invalid configuration before the build starts. It checks required sections, allowed values, numeric ranges, boolean values, and header slots.
+
+Header slots can use:
+
+```text
+savedate
+date
+filename
+author
+none
+text:Custom text
+```
+
+## Markdown input
+
+Use Pandoc Markdown.
+
+### Headings
 
 ```markdown
-![Спектр принятого сигнала](img/spectrum.png){#fig:spectrum width=70%}
+# [-] Introduction
 
-| Параметр | Значение |
+# Main section
+
+## Subsection
+```
+
+`[-]` marks an unnumbered heading. Use it for structural parts such as Introduction, Conclusion, and References.
+
+### Figures, tables, and equations
+
+```markdown
+![Signal spectrum](img/spectrum.png){#fig:spectrum width=70%}
+
+| Parameter | Value |
 |---|---|
-| Число элементов | 8 |
+| Number of elements | 8 |
 
-Table: Параметры решётки {#tbl:params}
+Table: Array parameters {#tbl:params}
 
 $$\Delta\varphi = \frac{2\pi d \cos\theta}{\lambda}$$ {#eq:phase}
 ```
 
-**Ширина колонок задаётся пропорциями разделительной строки** — чем длиннее
-участок дефисов, тем шире колонка:
+Use these references:
 
 ```markdown
-| Номер | Название | Статус |
-|:----------|:----------------------------------------|:------------|
+[@fig:spectrum]     # Figure 3
+[-@fig:spectrum]    # 3
+[@tbl:params]       # Table 1
+[-@eq:phase]        # (2)
 ```
 
-Без этого pandoc делит ширину поровну, и таблица с длинными значениями
-рассыпается: колонки схлопываются, текст переносится по одной букве.
+Write the Russian grammatical form yourself. For example, write `on Figure [-@fig:spectrum]` in the required language form.
 
-Таблицы рисуются сеткой — внешняя рамка и линии между всеми ячейками.
-Толщина — `table.border_width_pt`, отключить — `table.border: false`.
+### Bibliography
 
-Ссылки на эти объекты:
-
-| Запись | Результат |
-|---|---|
-| `[@fig:spectrum]` | рисунок 3 |
-| `[-@fig:spectrum]` | 3 |
-| `[@tbl:params]` | таблица 1 |
-| `[-@eq:phase]` | (2) |
-| `[@denisov2002]` | [1] со ссылкой на список источников |
-
-Падежи русский язык автоматике не прощает, поэтому слово пишите сами, а номер
-подставляйте формой с дефисом: «на рисунке `[-@fig:spectrum]`»,
-«из таблицы `[-@tbl:params]`». Форма `[@fig:x]` даёт именительный падеж и
-годится для «см. рисунок 3».
-
-Источники держатся в `refs.bib` (BibTeX). Имя файла и стиль — в `gost.yaml`.
-
-## Титульный лист
-
-Постоянная часть — министерство, вуз, факультет, кафедра, УДК, город —
-лежит в секции `title_page` файла `gost.yaml`. То, что меняется от отчёта
-к отчёту, пишется в YAML-заголовке самого `.md`:
+Store sources in a BibTeX file. Configure its file name and CSL file in `gost.yaml`.
 
 ```markdown
----
-title: "Отчёт по практикуму"
-title_page:
-  discipline: "Введение в информационные технологии"
-  topic: "Оформление шаблонов в Microsoft Word"
-  signatures:
-    - role: "Выполнил"
-      position: "студент гр. БИК0000"
-      name: "И. И. Иванов"
-    - role: "Проверил"
-      position: "д-р техн. наук"
-      name: "П. П. Петров"
----
-```
-
-Любое поле из `gost.yaml` можно переопределить там же (например, `udk`
-или `year`); `title_page: false` — документ без титула. Год по умолчанию
-текущий.
-
-В docx титул — первая страница с особым колонтитулом (`titlePg`): номер
-страницы на ней не печатается, но счёт идёт с неё, как требует ГОСТ.
-Строка «Москва 2026» стоит в нижнем колонтитуле первой страницы, поэтому
-всегда прижата к низу листа. Отступы над «ОТЧЁТ» и над подписями —
-`gap_before_title_pt` и `gap_before_signatures_pt`. Линия для подписи —
-табулятор с заполнителем «_», он растягивается до фамилии сам.
-Заголовок, который pandoc строит из `title`, при включённом титуле
-не выводится.
-
-Автор в колонтитуле (поле `AUTHOR`) и в свойствах файла берётся с
-титульного листа — из подписи «Выполнил», а если её нет, из первой подписи.
-Без титула или подписей — `document.author` из `gost.yaml`.
-
-## Нумерация разделов
-
-Номера разделов и подразделов расставляются сами (`heading.auto_number: true`):
-«1», «1.1», «1.1.1» — без точки после номера, как требует ГОСТ. Заголовок
-без номера — структурные элементы «Введение», «Заключение», «Список
-использованных источников» — помечается тегом перед названием:
-
-```markdown
-# [-] Введение
-
-# Основная часть          → 1 Основная часть
-## Рисунки                → 1.1 Рисунки
-
-# [-] Заключение
-```
-
-Годится и запись pandoc `# Введение {-}`. Тег задаётся в
-`heading.unnumbered_tag`, глубина нумерации — `heading.number_depth`.
-
-В docx номер — не текст, а многоуровневый список Word, привязанный к стилям
-Heading 1–3: раздел, вставленный прямо в Word, получит номер сам, а
-остальные перенумеруются. В PDF нумеруют счётчики LaTeX (`\section*` для
-заголовков с тегом).
-
-С `auto_number: false` номер пишется в тексте заголовка вручную
-(`# 1 Основная часть`), тег при этом всё равно вырезается.
-
-Раздел первого уровня начинается с новой страницы
-(`heading.page_break_before_level1`), содержание — тоже.
-
-## Содержание
-
-Поле `TOC` pandoc оставляет пустым. Постобработчик заполняет его готовыми
-строками — номер, название, точки, номер страницы — с гиперссылками на
-заголовки. Номера страниц берутся из пробной вёрстки: готовый docx
-переводится в PDF через LibreOffice, и заголовки ищутся по страницам
-(`contents.fill_pages`). Без LibreOffice строки будут без номеров страниц.
-
-Поле при этом остаётся полем: Word при открытии предложит обновить его
-и пересчитает страницы по своей вёрстке (LibreOffice и Word вёрстывают
-почти одинаково, но не байт в байт).
-
-## Список использованных источников
-
-Список собирает citeproc из `refs.bib`, поэтому в него попадают только
-процитированные работы. Место списка задаётся явно:
-
-```markdown
-# Список использованных источников
+# References
 
 ::: {#refs}
 :::
 ```
 
-Без этого блока список окажется в самом конце документа, после приложений.
-Поле `url` в записи `refs.bib` превращается в кликабельную ссылку — так
-выполняется требование «у каждого источника есть адрес для скачивания».
+This block sets the position of the generated reference list.
 
-## Настройка под требования кафедры
+### Title page
 
-Всё в `gost.yaml`. Частые правки:
+Keep stable title page data in `gost.yaml`. Put report-specific data in the YAML metadata of the Markdown file:
 
-- **нумерация рисунков по разделам** — `figure.numbering: by_section` (станет 2.1, 2.2);
-- **заголовки разделов по центру** — добавьте в секцию `heading` строку `level1_align: center`;
-- **другой формат подписи** — `figure.caption_template: "Рис. {n}. {text}"`;
-- **без окантовки** — `figure.border: false`;
-- **колонтитул иначе** — `header.left/center/right`: `savedate`, `filename`,
-  `author`, `text:Любая строка`, `none`;
-- **перекрёстные ссылки обычными гиперссылками, без полей REF** —
-  `crossref.word_ref_fields: false`;
-- **без автособираемого содержания** — `contents.enabled: false`;
-- **номера разделов вручную в тексте заголовков** — `heading.auto_number: false`;
-- **раздел первого уровня без разрыва страницы** — `heading.page_break_before_level1: false`.
-
-После правки `gost.yaml` шаблон стилей пересобирается сам при следующем запуске.
-
-## Как устроено
-
-```
-build.py                 оркестратор: читает конфиг, зовёт pandoc, затем постобработку
-gost.yaml                все параметры оформления
-filters/gost.lua         нумерация рисунков/таблиц/формул и перекрёстные ссылки
-filters/latex_tables.lua таблицы сеткой в ветке PDF (запускается после citeproc)
-filters/headings.lua     метка заголовков без номера для docx (после citeproc)
-scripts/make_reference.py   собирает templates/reference.docx: стили, поля, колонтитулы
-scripts/postprocess_docx.py REF-поля, окантовка рисунков, формула с номером, титульный лист,
-                         нумерация заголовков, заполнение содержания, свойства файла
-scripts/title_page.py    данные титульного листа: gost.yaml + заголовок .md
-templates/gost.latex     шаблон LaTeX для ветки PDF
-templates/*.csl          стили списка литературы по ГОСТ Р 7.0.5-2008
-example/                 рабочий пример: report.md, refs.bib, img/
+```markdown
+---
+title: "Laboratory report"
+title_page:
+  discipline: "Information technologies"
+  topic: "Markdown report generation"
+  signatures:
+    - role: "Prepared by"
+      position: "Student"
+      name: "I. I. Ivanov"
+    - role: "Checked by"
+      position: "Associate professor"
+      name: "P. P. Petrov"
+---
 ```
 
-Про docx полезно знать: `reference.docx` — это не «вставка текста в файл»,
-а набор стилей Word. В итоговом документе стили остаются живыми, поэтому
-правка вручную ничего не ломает.
+Use `title_page: false` to disable the title page for one file.
 
-## Обновление номеров в Word
+## Word fields and contents
 
-Номер в подписи — поле `SEQ`, ссылка на него — поле `REF`. Поэтому вставленный
-в середину документа рисунок перенумеровывает всё остальное: выделите весь
-текст (Ctrl+A) и нажмите F9. Ссылки читают значение из подписей, так что
-при большой перестановке F9 стоит нажать дважды — первый проход пересчитывает
-счётчики `SEQ`, второй подтягивает их в ссылки.
+DOCX captions use Word `SEQ` fields. DOCX cross-references use Word `REF` fields. The contents uses `PAGEREF` fields and hyperlinks.
 
-Обычно этого не требуется: документ целиком пересобирается из Markdown, и
-нумерация приходит уже согласованной. Поля нужны для случая, когда правку
-вносят прямо в Word, без пересборки.
+The build fills contents page numbers from a temporary LibreOffice PDF layout. Microsoft Word can use a slightly different layout. Open the DOCX in Word and update fields with `Ctrl+A`, then `F9`, when you edit the document in Word.
 
-## Ограничения
+For a large manual edit, update fields twice. The first pass updates `SEQ`. The second pass updates dependent `REF` fields.
 
-- **Формулы проверены по разметке, но не глазами в Word.** В документ
-  пишется OMML — родной формат уравнений Word; в сборочном окружении
-  LibreOffice не отображает OMML вообще (даже из чистого pandoc), поэтому
-  визуальная проверка там невозможна. Откройте пример в Word и убедитесь,
-  что формула редактируется в конструкторе уравнений.
-- **Поле SAVEDATE** до первого сохранения в Word показывает дату сборки
-  (её проставляет постобработчик в свойствах файла). После первого
-  сохранения — реальную дату правки.
-- **Сложные таблицы** с объединением ячеек в Markdown не выражаются.
-  Их проще доводить руками в Word или вставлять как отдельный фрагмент.
-- **Структурные элементы отчёта по ГОСТ** (реферат, перечень сокращений)
-  пишутся в Markdown как обычные разделы, с тегом `[-]`.
-- **Нумерация рисунков по разделам** (`by_section`) опирается на поле
-  `STYLEREF`, которое LibreOffice не понимает: там вместо номера раздела
-  видно «Ошибка: источник перекрёстной ссылки не найден». В Word всё верно.
-- **Титульный лист** — только формы «отчёт по дисциплине» (как в примерах
-  кафедры). Гриф «УТВЕРЖДАЮ», список исполнителей по ГОСТ 7.32 (приложение Б)
-  и прочие варианты пока не поддерживаются.
-- **«Продолжение таблицы N»** над перенесённой частью не ставится:
-  повторяется только строка заголовков.
+## Tests
 
-## История изменений
+Run all tests:
 
-**Октябрь 2026, вторая партия.**
+```bash
+.venv/bin/python -m unittest discover -v
+```
 
-- *Таблицы сеткой.* Раньше в docx была только линия под шапкой (стиль
-  pandoc по умолчанию), в PDF — горизонтальные линии `booktabs`. Теперь
-  полная сетка в обеих ветках.
-- *Титульный лист.* Собирается по образцу отчётов кафедры, см. раздел
-  «Титульный лист».
-- *Автонумерация заголовков.* По умолчанию `auto_number: true`; заголовки
-  без номера помечаются тегом `[-]`. Счётчик разделов для нумерации
-  рисунков по разделам такие заголовки пропускает.
-- *Разрыв страницы перед разделом.* Параметр `page_break_before_level1`
-  был в конфиге, но ни на что не влиял — теперь работает в обеих ветках.
-- *Содержание заполняется при сборке*, вместе с номерами страниц.
-  Заголовок «Содержание» — по центру, чёрный, шрифтом документа.
-- *Без лишнего абзаца с автором.* Pandoc выводил автора из `-M author`
-  в начале документа; теперь автор только в свойствах файла.
+The test suite builds DOCX and PDF files, checks configuration errors, and checks generated document semantics.
 
-**Октябрь 2026.** Исправления, найденные при сборке отчётов по патентному
-поиску и наукометрии:
+## CI
 
-- *Таблицы.* Абзацы в ячейках наследовали красную строку 1,25 см и полуторный
-  интервал от основного текста — на узких колонках это съедало ширину, и
-  таблица рассыпалась. Стиль `Compact`, которым pandoc размечает ячейки,
-  переведён на нулевой отступ, одинарный интервал и кегль 12.
-- *Колонтитул.* Линия под колонтитулом (`w:pBdr`) добавлялась в конец `w:pPr`,
-  тогда как схема требует её перед `w:tabs`. Word такое обычно прощает, но
-  валидатор отклонял. Элемент вставляется в правильную позицию.
-- *Параметры страницы.* В `w:pgMar` не хватало обязательного по схеме
-  атрибута `gutter`.
-- *Содержание.* Добавлена секция `contents` и поле `TOC` в обеих ветках.
-- *Нумерация разделов.* Ветка LaTeX нумеровала разделы сама, ветка docx — нет.
-  Теперь поведением управляет `heading.auto_number`, по умолчанию номер
-  пишется в тексте заголовка.
+GitHub Actions installs the document toolchain, runs the test suite, builds the example in DOCX and PDF, validates DOCX, and checks both output files.
 
-Остающиеся замечания схемного валидатора (`styles.xml`, `numbering.xml`,
-`settings.xml`) присутствуют и в эталонном `reference.docx` самого pandoc;
-Word такие файлы открывает штатно.
+## Project structure
+
+```text
+build.py                     Main command.
+gost.yaml                    Default report configuration.
+filters/gost.lua             Captions, labels, and cross-references.
+filters/headings.lua         Unnumbered heading marks for DOCX.
+filters/latex_tables.lua     PDF table formatting.
+scripts/make_reference.py    DOCX style template generator.
+scripts/postprocess_docx.py  DOCX post-processing.
+scripts/validate_docx.py     DOCX semantic validator.
+scripts/validate_pdf.py      PDF validator.
+scripts/title_page.py        Title page data loader.
+templates/gost.latex         PDF template.
+example/                     Example report, bibliography, and images.
+```
+
+## Limits
+
+- LibreOffice and Microsoft Word can place page breaks differently.
+- Complex tables with merged cells need manual DOCX editing.
+- `by_section` caption numbering uses Word fields. LibreOffice can show an error for these fields. Microsoft Word updates them correctly.
+- The current title page supports the report form used by the example. Other institutional forms need a separate template.
+- The build does not add the text `Continuation of table N` to a table split across pages.
