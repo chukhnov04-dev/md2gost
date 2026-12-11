@@ -10,13 +10,17 @@
 поэтому нумерация рисунков, таблиц, формул и источников всегда согласована.
 """
 import argparse
+import importlib.util
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_TIMEOUT = 300.0
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from gost_config import ConfigError, load_config  # type: ignore[reportMissingImports]  # noqa: E402
@@ -221,11 +225,26 @@ def latex_vars(cfg: dict, src: Path) -> list:
     return args
 
 
-def run(cmd: list, quiet=False):
-    res = subprocess.run(cmd, capture_output=True, text=True)
+def run(cmd: list, quiet=False, timeout=DEFAULT_TIMEOUT, verbose=False):
+    command = shlex.join(str(part) for part in cmd)
+    if verbose:
+        print(f"  $ {command}")
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        for output in (exc.stdout, exc.stderr):
+            if output:
+                sys.stderr.write(output.decode(errors="replace")
+                                 if isinstance(output, bytes) else output)
+        raise SystemExit(f"timed out after {timeout:g} seconds: {command}") from exc
     if res.returncode != 0:
         sys.stderr.write(res.stdout + res.stderr)
-        raise SystemExit(f"не удалось выполнить: {' '.join(str(c) for c in cmd[:3])} …")
+        raise SystemExit(f"command failed ({res.returncode}): {command}")
+    if verbose:
+        if res.stdout:
+            sys.stdout.write(res.stdout)
+        if res.stderr:
+            sys.stderr.write(res.stderr)
     if res.stderr.strip() and not quiet:
         for line in res.stderr.strip().splitlines():
             if "WARNING" in line and "not found" in line:
@@ -241,12 +260,25 @@ def validate_generated_docx(path: Path):
     print("  DOCX validation: OK")
 
 
-def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path):
-    with tempfile.TemporaryDirectory(prefix="md2gost-reference-") as tmp_name:
-        ref = Path(tmp_name) / "reference.docx"
+@contextmanager
+def reference_directory(keep_temp: bool):
+    if keep_temp:
+        path = Path(tempfile.mkdtemp(prefix="md2gost-reference-"))
+        print(f"  temporary files: {path}")
+        yield path
+    else:
+        with tempfile.TemporaryDirectory(prefix="md2gost-reference-") as tmp_name:
+            yield Path(tmp_name)
+
+
+def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path,
+               timeout=DEFAULT_TIMEOUT, verbose=False, keep_temp=False):
+    with reference_directory(keep_temp) as tmp:
+        ref = tmp / "reference.docx"
         print("  создаю шаблон стилей…")
         run([sys.executable, "-W", "ignore",
-             str(ROOT / "scripts" / "make_reference.py"), str(cfg_path), str(ref)])
+             str(ROOT / "scripts" / "make_reference.py"), str(cfg_path), str(ref)],
+            timeout=timeout, verbose=verbose)
 
         cmd = ["pandoc", str(src),
                "--lua-filter", str(ROOT / "filters" / "gost.lua"),
@@ -262,14 +294,15 @@ def build_docx(src: Path, out: Path, cfg: dict, cfg_path: Path):
                # автора в свойства файла пишет postprocess_docx.py; через -M pandoc
                # вывел бы его ещё и абзацем в начале документа
                "-o", str(out)]
-        run(cmd)
+        run(cmd, timeout=timeout, verbose=verbose)
     run([sys.executable, "-W", "ignore",
-         str(ROOT / "scripts" / "postprocess_docx.py"), str(out), str(cfg_path), str(src)])
+         str(ROOT / "scripts" / "postprocess_docx.py"), str(out), str(cfg_path), str(src)],
+        timeout=timeout, verbose=verbose)
     validate_generated_docx(out)
     return out
 
 
-def build_pdf(src: Path, out: Path, cfg: dict):
+def build_pdf(src: Path, out: Path, cfg: dict, timeout=DEFAULT_TIMEOUT, verbose=False):
     engine = shutil.which("xelatex") or shutil.which("lualatex")
     if engine is None:
         raise SystemExit("нужен xelatex или lualatex (пакет texlive)")
@@ -285,22 +318,87 @@ def build_pdf(src: Path, out: Path, cfg: dict):
            *toc_args(cfg),
            *latex_vars(cfg, src),
            "-o", str(out)]
-    run(cmd)
+    run(cmd, timeout=timeout, verbose=verbose)
     return out
+
+
+def positive_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number of seconds") from exc
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("must be greater than zero")
+    return seconds
+
+
+def doctor(cfg_path: Path) -> int:
+    """Check the local tools, Python packages, project files, and configuration."""
+    checks = (
+        ("pandoc", ("pandoc",)),
+        ("LibreOffice", ("soffice", "libreoffice")),
+        ("pdftotext", ("pdftotext",)),
+        ("XeLaTeX or LuaLaTeX", ("xelatex", "lualatex")),
+        ("fc-list", ("fc-list",)),
+    )
+    required_files = (
+        ROOT / "filters" / "gost.lua",
+        ROOT / "filters" / "headings.lua",
+        ROOT / "filters" / "latex_tables.lua",
+        ROOT / "templates" / "gost.latex",
+        ROOT / "scripts" / "make_reference.py",
+        ROOT / "scripts" / "postprocess_docx.py",
+    )
+    failed = False
+    for label, commands in checks:
+        command = next((shutil.which(name) for name in commands if shutil.which(name)), None)
+        print(f"{label}: {command or 'missing'}")
+        failed |= command is None
+    for package in ("yaml", "lxml", "docx"):
+        available = importlib.util.find_spec(package) is not None
+        print(f"Python package {package}: {'available' if available else 'missing'}")
+        failed |= not available
+    for path in required_files:
+        exists = path.is_file()
+        print(f"project file {path.relative_to(ROOT)}: {'available' if exists else 'missing'}")
+        failed |= not exists
+    try:
+        cfg = load_cfg(cfg_path)
+    except ConfigError as exc:
+        print(f"configuration {cfg_path}: invalid ({exc})")
+        failed = True
+    else:
+        print(f"configuration {cfg_path}: OK")
+        font = cfg["font"]["family"]
+        installed = font_installed(font)
+        print(f"font {font}: {'available' if installed else 'missing'}")
+        failed |= not installed
+    print(f"environment: {'FAILED' if failed else 'OK'}")
+    return 1 if failed else 0
 
 
 def main():
     ap = argparse.ArgumentParser(description="Markdown → docx/pdf по ГОСТ 7.32-2017")
-    ap.add_argument("source", help="исходный .md")
+    ap.add_argument("source", nargs="?", help="исходный .md")
     ap.add_argument("--to", default="docx", choices=["docx", "pdf", "all"])
     ap.add_argument("--config", default=str(ROOT / "gost.yaml"))
     ap.add_argument("--outdir", default=None)
+    ap.add_argument("--timeout", type=positive_seconds, default=DEFAULT_TIMEOUT,
+                    help="maximum time for one external command, in seconds")
+    ap.add_argument("--verbose", action="store_true", help="print external commands and output")
+    ap.add_argument("--keep-temp", action="store_true",
+                    help="preserve the generated DOCX reference template")
+    ap.add_argument("--doctor", action="store_true", help="check the build environment")
     args = ap.parse_args()
 
+    cfg_path = Path(args.config).resolve()
+    if args.doctor:
+        return doctor(cfg_path)
+    if args.source is None:
+        ap.error("source is required unless --doctor is used")
     src = Path(args.source).resolve()
     if not src.exists():
         raise SystemExit(f"нет файла {src}")
-    cfg_path = Path(args.config).resolve()
     try:
         cfg = load_cfg(cfg_path)
     except ConfigError as exc:
@@ -313,11 +411,11 @@ def main():
         out = outdir / f"{src.stem}.{t}"
         print(f"{src.name} → {out.name}")
         if t == "docx":
-            build_docx(src, out, cfg, cfg_path)
+            build_docx(src, out, cfg, cfg_path, args.timeout, args.verbose, args.keep_temp)
         else:
-            build_pdf(src, out, cfg)
+            build_pdf(src, out, cfg, args.timeout, args.verbose)
         print(f"  готово: {out}")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
